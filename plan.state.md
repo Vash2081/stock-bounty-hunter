@@ -19,7 +19,9 @@ owner's computer or against a real retailer.
 | In-stock banner and sound on the dashboard | ✅ 🧪 | Fired on the mock product going in stock |
 | Browser pop-up notifications | ✅ ⚠️ | Needs a real browser with permission granted |
 | Best Buy API checker | ✅ ⚠️ | Needs an API key and real SKUs |
-| Generic page checker | ✅ ⚠️ | Not yet tried on a real store |
+| Generic page checker (product data + text) | ✅ 🧪 | 13 unit tests on sample pages; not yet tried on live stores |
+| Store presets (17 stores) | ✅ ⚠️ | Phrases are best guesses; need checking against real product pages |
+| Bot-check page detection | ✅ 🧪 | Reports "Blocked" instead of "out of stock" |
 | ntfy / Discord alerts | ✅ ⚠️ | Needs a topic or webhook |
 | Local install with a virtual environment | ⬜ | See Phase 2 |
 
@@ -46,11 +48,34 @@ owner's computer or against a real retailer.
 - ⬜ Remove the demo item
 - ⬜ Decide where it runs 24/7 (desktop left on, Raspberry Pi or a small server)
 
-### Phase 3 — More stores ⬜
-- ⬜ Try the `page` checker on each target store; record which ones work
-- ⬜ For stores that block plain requests, consider an official API or an
-  existing restock alert feed instead (no bot-detection evasion)
-- ⬜ Optional: per-retailer checkers for stores with public stock endpoints
+### Phase 3 — More stores 🟡
+- ✅ Page checker reads schema.org product data first, text second
+- ✅ Store presets: Best Buy, Target, Amazon, Walmart, Microsoft Store, Xbox,
+  ASUS Store, Newegg, PlayStation Direct, My Nintendo Store, GameStop, B&H,
+  Costco, Sam's Club, Micro Center, Dell, Antonline
+- ✅ Detects bot-check pages and reports "Blocked"
+- ✅ Config template has an example for each requested store
+- ✅ Unit tests (`python -m unittest discover tests`)
+- ⬜ Try one real product per store from the owner's home connection and fill in
+  the results table below
+- ⬜ Fix phrases for any store that shows "Couldn't tell"
+- ⬜ For stores that block: turn on that store's own "notify me" alerts; look
+  into official options the owner qualifies for (Walmart affiliate API,
+  Amazon affiliate product API, paid price-tracker APIs). No bot-detection evasion.
+
+#### Store results (fill in after live testing)
+
+| Store | Method | Result |
+|---|---|---|
+| Best Buy | Official API | ⬜ not tested |
+| Target | Page | ⬜ not tested (strong bot protection expected) |
+| Amazon | Page | ⬜ not tested (strong bot protection expected) |
+| Walmart | Page | ⬜ not tested (strong bot protection expected) |
+| Microsoft Store / Xbox | Page | ⬜ not tested |
+| ASUS Store | Page | ⬜ not tested |
+| Newegg | Page | ⬜ not tested |
+| PlayStation Direct | Page | ⬜ not tested (queue + bot protection expected) |
+| GameStop, B&H, Costco, Sam's Club, Micro Center, Dell, Antonline, Nintendo | Page | ⬜ not tested |
 
 ### Phase 4 — Nice to have ⬜
 - ⬜ Add and edit products from the dashboard instead of `config.toml`
@@ -76,7 +101,9 @@ owner's computer or against a real retailer.
 
 ## Open questions
 
-- Which products and stores to track first?
+- ~~Which stores?~~ Best Buy, Target, Amazon, Walmart, Microsoft Store, ASUS,
+  Newegg, PlayStation Direct, plus other popular stores.
+- Which specific products (consoles, GPUs, handhelds)?
 - Phone alerts: ntfy or Discord?
 - Will it run on a desktop, a Raspberry Pi or a server?
 - Windows or Mac? (Affects the virtual environment commands and running on startup.)
@@ -87,3 +114,6 @@ owner's computer or against a real retailer.
   and Meta's Muse agent. Built the MVP, tested it with a mock product, and pushed
   it to `main`. Added `spec.md` and this file. Local setup is waiting on the owner's
   computer.
+- **2026-11-28** — Added the stores the owner picked plus other popular ones:
+  product-data parsing, store presets, block-page detection, config examples
+  and unit tests. Live store testing is still to do.

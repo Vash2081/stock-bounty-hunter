@@ -20,11 +20,26 @@ discord_webhook = ""
 notify_on_cart = true
 
 # ---- Products -------------------------------------------------------------
-# retailer = "bestbuy" uses Best Buy's official API (most reliable).
-#   sku = the number in the Best Buy URL after "skuId=" or at the end of the page URL.
-# retailer = "page" downloads the page and looks for text. Works on simpler
-#   stores; big sites with bot protection may block it (you'll see an error).
-# retailer = "mock" is a fake item for testing alerts. Delete it when done.
+# Each product needs a unique id, a name, a retailer type and a url.
+#
+# retailer = "bestbuy"  Best Buy's official API (most reliable). Needs `sku`:
+#                       the number after "skuId=" or at the end of the page URL.
+# retailer = "page"     Any other store. Paste the product page URL; the store is
+#                       recognized from the address. It reads the page's built-in
+#                       product data first, then looks for phrases like "sold out".
+#                       Optional per product:
+#                         method = "auto" (default) | "data" | "text"
+#                         out_of_stock_text = ["..."], in_stock_text = ["..."]
+# retailer = "mock"     Fake item for testing alerts. Delete it when done.
+#
+# Recognized stores: Best Buy, Target, Amazon, Walmart, Microsoft Store, Xbox,
+# ASUS Store, Newegg, PlayStation Direct, My Nintendo Store, GameStop,
+# B&H Photo, Costco, Sam's Club, Micro Center, Dell, Antonline.
+# Any other store URL also works with the default phrases.
+#
+# Heads-up: Amazon, Walmart, Target and PlayStation Direct use strong bot
+# protection and may block checks. The card will say "Blocked" if so; this tool
+# does not try to get around it. Their own "notify me" alerts are a good backup.
 
 [[products]]
 id = "demo"
@@ -33,17 +48,59 @@ retailer = "mock"
 url = "https://example.com"
 check_interval_seconds = 15
 
-[[products]]
-id = "ps5-bestbuy"
-name = "PlayStation 5 (Best Buy)"
-retailer = "bestbuy"
-sku = "REPLACE_WITH_SKU"
-url = "https://www.bestbuy.com/"
+# Uncomment the ones you want and paste real product links / SKUs.
 
 # [[products]]
-# id = "switch-somestore"
-# name = "Nintendo Switch 2 (Some Store)"
+# id = "ps5-bestbuy"
+# name = "PlayStation 5 Pro"
+# retailer = "bestbuy"
+# sku = "PASTE_SKU"
+# url = "https://www.bestbuy.com/site/PASTE_PRODUCT_LINK"
+
+# [[products]]
+# id = "ps5-target"
+# name = "PlayStation 5 Pro"
 # retailer = "page"
-# url = "https://www.example-store.com/products/switch-2"
-# out_of_stock_text = ["sold out", "out of stock", "notify me"]
-# in_stock_text = ["add to cart"]
+# url = "https://www.target.com/p/PASTE_PRODUCT_LINK"
+
+# [[products]]
+# id = "ps5-amazon"
+# name = "PlayStation 5 Pro"
+# retailer = "page"
+# url = "https://www.amazon.com/dp/PASTE_ASIN"
+
+# [[products]]
+# id = "ps5-walmart"
+# name = "PlayStation 5 Pro"
+# retailer = "page"
+# url = "https://www.walmart.com/ip/PASTE_PRODUCT_LINK"
+
+# [[products]]
+# id = "ps5-direct"
+# name = "PlayStation 5 Pro"
+# retailer = "page"
+# url = "https://direct.playstation.com/en-us/PASTE_PRODUCT_LINK"
+
+# [[products]]
+# id = "xbox-msstore"
+# name = "Xbox Series X"
+# retailer = "page"
+# url = "https://www.xbox.com/en-US/consoles/PASTE_PRODUCT_LINK"
+
+# [[products]]
+# id = "rog-ally-asus"
+# name = "ROG Ally X"
+# retailer = "page"
+# url = "https://shop.asus.com/us/PASTE_PRODUCT_LINK"
+
+# [[products]]
+# id = "gpu-newegg"
+# name = "Graphics card"
+# retailer = "page"
+# url = "https://www.newegg.com/p/PASTE_PRODUCT_LINK"
+
+# [[products]]
+# id = "switch2-gamestop"
+# name = "Nintendo Switch 2"
+# retailer = "page"
+# url = "https://www.gamestop.com/PASTE_PRODUCT_LINK"

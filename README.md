@@ -54,8 +54,34 @@ The config comes with a fake "Demo item" that flips in and out of stock every
 | `retailer` | How it checks | Notes |
 |---|---|---|
 | `bestbuy` | Best Buy's official Products API | Most reliable. Free API key from developer.bestbuy.com. Needs the product `sku`. |
-| `page` | Downloads the product page and looks for text like "sold out" / "add to cart" | Works on simpler stores. Big retailers often block it or build the page with JavaScript; you'll see an error on the card if so. |
+| `page` | Downloads the product page. Reads the page's built-in product data (schema.org) first, then looks for text like "sold out" / "add to cart" | Works with any store URL. Recognized stores get a name on the dashboard and tuned phrases. |
 | `mock` | Random fake stock | For testing only. |
+
+### Stores
+
+Recognized automatically from the product URL: Best Buy, Target, Amazon,
+Walmart, Microsoft Store, Xbox, ASUS Store, Newegg, PlayStation Direct,
+My Nintendo Store, GameStop, B&H Photo, Costco, Sam's Club, Micro Center,
+Dell and Antonline. Other stores work too, using default phrases.
+
+**Amazon, Walmart, Target and PlayStation Direct** use strong bot protection
+and may block checks. When that happens the card says **Blocked** (it won't
+pretend the item is out of stock). This tool does not try to get around bot
+protection. For those stores, also turn on the store's own "notify me" alerts.
+
+None of the store-specific phrases have been tested against live pages yet. If a
+card shows "Couldn't tell if it's in stock", add your own phrases to that product:
+
+```toml
+out_of_stock_text = ["sold out", "notify me"]
+in_stock_text = ["add to cart"]
+```
+
+## Tests
+
+```bash
+python -m unittest discover tests
+```
 
 ## Phone alerts
 

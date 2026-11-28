@@ -91,11 +91,47 @@ Rules:
 | Type | Method | Required fields | Reliability |
 |---|---|---|---|
 | `bestbuy` | Best Buy Products API (`onlineAvailability`, `salePrice`, `name`) | `sku`, `bestbuy_api_key` | High: official API |
-| `page` | Download the product page; out-of-stock phrases are checked before in-stock phrases | `url`; optional `out_of_stock_text`, `in_stock_text` | Medium to low: big retailers may block or render with JavaScript |
+| `page` | Download the product page, then decide (see below) | `url`; optional `method`, `out_of_stock_text`, `in_stock_text`, `store` | Medium to low: big retailers may block or render with JavaScript |
 | `mock` | Random (35% in stock) | — | Testing only |
 
-Errors are turned into plain messages, e.g. HTTP 403/429 → "the site is blocking
-automated checks. Slow down the interval…".
+### 7.1 How `page` decides
+
+1. **Product data (`method = "auto"` or `"data"`):** read
+   `<script type="application/ld+json">` blocks and find a schema.org `Product`
+   with `offers.availability` (also inside `@graph` and `AggregateOffer`).
+   - In stock: `InStock`, `LimitedAvailability`, `OnlineOnly`, `PreOrder`, `PreSale`
+   - Out of stock: `OutOfStock`, `SoldOut`, `Discontinued`, `InStoreOnly`, `BackOrder`
+   - Price and name are taken from the same data when present.
+2. **Block page:** if the page contains a known bot-check marker (Walmart
+   "Robot or human?", Amazon CAPTCHA text, PerimeterX, Akamai "Access Denied",
+   Imperva, Cloudflare challenge), report **Blocked**. Never report it as out of stock.
+3. **Text (`method = "auto"` or `"text"`):** out-of-stock phrases are checked
+   before in-stock phrases. Phrases come from the product, else the store preset,
+   else defaults.
+4. Otherwise: error "Couldn't tell if it's in stock".
+
+### 7.2 Store presets
+
+Matched by the URL's domain (including subdomains), giving a display name and
+fallback phrases: Best Buy, Target, Amazon, Walmart, Microsoft Store, Xbox,
+ASUS Store, Newegg, PlayStation Direct, My Nintendo Store, GameStop, B&H Photo,
+Costco, Sam's Club, Micro Center, Dell, Antonline. Unknown domains show the
+domain name and use default phrases. The phrases are best guesses and haven't
+been tested against live pages.
+
+### 7.3 Protected stores
+
+Amazon, Walmart, Target and PlayStation Direct are expected to block plain
+page checks some or all of the time. The tool reports **Blocked** and does not
+use proxies, headless browsers, CAPTCHA solvers or fingerprint spoofing to get
+around it. Possible future sources are official programs the owner qualifies
+for (e.g. Walmart's affiliate API, Amazon's affiliate product API) or paid price
+trackers' APIs.
+
+### 7.4 Errors
+
+Errors are turned into plain messages, e.g. HTTP 403/429/503 → "Blocked … this
+store is refusing automated checks".
 
 ## 8. Check timing
 

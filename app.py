@@ -57,7 +57,7 @@ def init_db():
                 """INSERT INTO products (id, name, retailer, url) VALUES (?, ?, ?, ?)
                    ON CONFLICT(id) DO UPDATE SET name=excluded.name,
                    retailer=excluded.retailer, url=excluded.url""",
-                (pid, p.get("name", pid), p.get("retailer", "page"), p.get("url", "")),
+                (pid, p.get("name", pid), checkers.store_label(p), p.get("url", "")),
             )
         ids = list(PRODUCTS) or [""]
         conn.execute(f"DELETE FROM products WHERE id NOT IN ({','.join('?' * len(ids))})", ids)
