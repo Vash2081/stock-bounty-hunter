@@ -1,0 +1,5 @@
+config.toml
+watcher.db
+venv/
+__pycache__/
+*.pyc

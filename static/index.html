@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stock Watcher</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #ffffff; --text: #1a1d23; --muted: #667085; --border: #e4e7ec;
+    --green: #12805c; --green-bg: #e3f6ee; --blue: #2457c5; --blue-bg: #e6eefc;
+    --purple: #6b3fc4; --purple-bg: #efe8fb; --red: #b42318; --red-bg: #fdeceb;
+    --gray-bg: #eef0f3; --accent: #2457c5;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111318; --card: #1a1d24; --text: #e8eaef; --muted: #98a2b3; --border: #2b303a;
+      --green: #4cc993; --green-bg: #14352a; --blue: #7aa5ff; --blue-bg: #1a2a4a;
+      --purple: #b394f5; --purple-bg: #2c2245; --red: #f27b71; --red-bg: #3d1d1b;
+      --gray-bg: #262a33; --accent: #7aa5ff;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between;
+           padding: 18px 16px; max-width: 1100px; margin: 0 auto; }
+  h1 { font-size: 20px; margin: 0; }
+  .sub { color: var(--muted); font-size: 13px; }
+  main { max-width: 1100px; margin: 0 auto; padding: 0 16px 40px; display: grid; gap: 20px;
+         grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+  @media (max-width: 800px) { main { grid-template-columns: 1fr; } }
+  h2 { font-size: 14px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 10px; }
+  .grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px; }
+  .card.hot { border-color: var(--green); box-shadow: 0 0 0 3px var(--green-bg); }
+  .card.cart { border-color: var(--blue); }
+  .name { font-weight: 600; margin: 8px 0 2px; overflow-wrap: anywhere; }
+  .meta { color: var(--muted); font-size: 13px; }
+  .err { color: var(--red); font-size: 13px; margin-top: 6px; overflow-wrap: anywhere; }
+  .badge { display: inline-block; font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 99px; }
+  .s-in_stock { color: var(--green); background: var(--green-bg); }
+  .s-in_cart { color: var(--blue); background: var(--blue-bg); }
+  .s-purchased { color: var(--purple); background: var(--purple-bg); }
+  .s-error { color: var(--red); background: var(--red-bg); }
+  .s-out_of_stock, .s-unknown { color: var(--muted); background: var(--gray-bg); }
+  .price { font-size: 18px; font-weight: 600; margin-top: 6px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+  button, .btn { font: inherit; font-size: 13px; padding: 6px 10px; border-radius: 8px; cursor: pointer;
+                 border: 1px solid var(--border); background: var(--card); color: var(--text); text-decoration: none; }
+  button:hover, .btn:hover { border-color: var(--accent); }
+  .primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  @media (prefers-color-scheme: dark) { .primary { color: #0d1526; } }
+  .log { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 4px 14px;
+         max-height: 70vh; overflow: auto; }
+  .ev { padding: 9px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
+  .ev:last-child { border-bottom: 0; }
+  .ev time { display: block; color: var(--muted); font-size: 12px; }
+  .ev.k-in_stock b { color: var(--green); } .ev.k-in_cart b { color: var(--blue); }
+  .ev.k-error b { color: var(--red); } .ev.k-purchased b { color: var(--purple); }
+  #toast { position: fixed; left: 50%; top: 16px; transform: translateX(-50%); z-index: 10;
+           background: var(--green); color: #fff; padding: 12px 18px; border-radius: 10px; font-weight: 600;
+           box-shadow: 0 6px 24px rgba(0,0,0,.25); display: none; max-width: calc(100% - 32px); }
+  #toast.blue { background: var(--blue); }
+  .empty { color: var(--muted); padding: 14px 0; }
+  .offline { color: var(--red); }
+</style>
+</head>
+<body>
+<div id="toast" role="status"></div>
+<header>
+  <div>
+    <h1>Stock Watcher</h1>
+    <div class="sub" id="summary">Loading…</div>
+  </div>
+  <div class="actions" style="margin:0">
+    <button id="notifBtn">Enable alerts</button>
+    <button id="soundBtn">Sound: on</button>
+  </div>
+</header>
+<main>
+  <section>
+    <h2>Products</h2>
+    <div class="grid" id="products"></div>
+  </section>
+  <section>
+    <h2>Activity</h2>
+    <div class="log" id="events"></div>
+  </section>
+</main>
+<script>
+const LABELS = { unknown: "Checking…", out_of_stock: "Out of stock", in_stock: "In stock",
+                 in_cart: "In cart", purchased: "Purchased", error: "Error" };
+let lastEventId = null, soundOn = true, serverOffset = 0;
+try { soundOn = localStorage.getItem("sound") !== "off"; } catch (e) {}
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const safeUrl = (u) => /^https?:\/\//i.test(u || "") ? u : "#";
+
+function ago(ts) {
+  if (!ts) return "never";
+  const s = Math.max(0, Math.round(Date.now() / 1000 - serverOffset - ts));
+  if (s < 60) return s + "s ago";
+  if (s < 3600) return Math.round(s / 60) + "m ago";
+  return Math.round(s / 3600) + "h ago";
+}
+
+function beep() {
+  if (!soundOn) return;
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    [0, 0.18, 0.36].forEach((t, i) => {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.frequency.value = [880, 1175, 1568][i];
+      g.gain.setValueAtTime(0.2, ctx.currentTime + t);
+      g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + t + 0.16);
+      o.connect(g).connect(ctx.destination); o.start(ctx.currentTime + t); o.stop(ctx.currentTime + t + 0.17);
+    });
+  } catch (e) {}
+}
+
+function alertUser(ev, product) {
+  const blue = ev.kind === "in_cart";
+  const t = $("toast");
+  t.textContent = ev.message; t.className = blue ? "blue" : ""; t.style.display = "block";
+  clearTimeout(t._h); t._h = setTimeout(() => (t.style.display = "none"), 8000);
+  beep();
+  if ("Notification" in window && Notification.permission === "granted") {
+    const n = new Notification(blue ? "Added to cart" : "In stock!", { body: ev.message, tag: "sw-" + ev.id });
+    n.onclick = () => { window.focus(); if (product?.url) window.open(product.url, "_blank"); };
+  }
+  let flips = 0; const orig = "Stock Watcher";
+  clearInterval(window._flash);
+  window._flash = setInterval(() => {
+    document.title = flips++ % 2 ? orig : (blue ? "🛒 In cart!" : "🟢 IN STOCK!");
+    if (flips > 20) { clearInterval(window._flash); document.title = orig; }
+  }, 700);
+}
+
+async function post(path, body) {
+  await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+  refresh();
+}
+
+function render(data) {
+  const ps = data.products;
+  const inStock = ps.filter(p => p.status === "in_stock").length;
+  const inCart = ps.filter(p => p.status === "in_cart").length;
+  $("summary").textContent = `${ps.length} watched · ${inStock} in stock · ${inCart} in cart`;
+
+  $("products").innerHTML = ps.length ? ps.map(p => `
+    <div class="card ${p.status === "in_stock" ? "hot" : ""} ${p.status === "in_cart" ? "cart" : ""}">
+      <span class="badge s-${esc(p.status)}">${esc(LABELS[p.status] || p.status)}</span>
+      <div class="name">${esc(p.name)}</div>
+      <div class="meta">${esc(p.retailer)} · checked ${ago(p.last_checked)} · every ${p.interval < 60 ? p.interval + "s" : Math.round(p.interval / 6) / 10 + "m"}</div>
+      ${p.price ? `<div class="price">$${Number(p.price).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}</div>` : ""}
+      ${p.error ? `<div class="err">${esc(p.error)}</div>` : ""}
+      <div class="actions">
+        <a class="btn ${p.status === "in_stock" ? "primary" : ""}" href="${esc(safeUrl(p.url))}" target="_blank" rel="noopener">Open store</a>
+        ${p.status === "in_stock" || p.status === "out_of_stock" || p.status === "unknown" || p.status === "error"
+          ? `<button data-a="in_cart" data-id="${esc(p.id)}">Added to cart</button>` : ""}
+        ${p.status === "in_cart" ? `<button class="primary" data-a="purchased" data-id="${esc(p.id)}">Purchased</button>` : ""}
+        ${p.status === "in_cart" || p.status === "purchased"
+          ? `<button data-a="reset" data-id="${esc(p.id)}">Watch again</button>`
+          : `<button data-a="check" data-id="${esc(p.id)}">Check now</button>`}
+      </div>
+    </div>`).join("") : `<div class="empty">No products yet. Add some to config.toml and restart.</div>`;
+
+  $("events").innerHTML = data.events.length ? data.events.map(e => `
+    <div class="ev k-${esc(e.kind)}"><time>${new Date(e.ts * 1000).toLocaleString()}</time><b>${esc(e.message)}</b></div>`
+  ).join("") : `<div class="empty">Nothing yet. Alerts will show up here.</div>`;
+
+  // Alert on events that arrived since the last refresh
+  const newest = data.events[0]?.id ?? 0;
+  if (lastEventId !== null) {
+    data.events.filter(e => e.id > lastEventId && (e.kind === "in_stock" || e.kind === "in_cart"))
+      .reverse().forEach(e => alertUser(e, ps.find(p => p.id === e.product_id)));
+  }
+  lastEventId = Math.max(lastEventId ?? 0, newest);
+}
+
+async function refresh() {
+  try {
+    const r = await fetch("/api/state", { cache: "no-store" });
+    const data = await r.json();
+    serverOffset = Date.now() / 1000 - data.server_time;
+    render(data);
+  } catch (e) {
+    $("summary").innerHTML = `<span class="offline">Can't reach the watcher. Is app.py running?</span>`;
+  }
+}
+
+$("products").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-a]"); if (!b) return;
+  const id = encodeURIComponent(b.dataset.id);
+  if (b.dataset.a === "check") post(`/api/products/${id}/check`);
+  else post(`/api/products/${id}/status`, { status: b.dataset.a });
+});
+
+function updateNotifBtn() {
+  const btn = $("notifBtn");
+  if (!("Notification" in window)) { btn.textContent = "Pop-ups not supported"; btn.disabled = true; return; }
+  btn.textContent = Notification.permission === "granted" ? "Alerts on ✓" :
+                    Notification.permission === "denied" ? "Alerts blocked in browser" : "Enable alerts";
+}
+$("notifBtn").onclick = async () => {
+  if ("Notification" in window) await Notification.requestPermission();
+  beep(); updateNotifBtn();   // the click also unlocks sound in most browsers
+};
+$("soundBtn").textContent = "Sound: " + (soundOn ? "on" : "off");
+$("soundBtn").onclick = () => {
+  soundOn = !soundOn; $("soundBtn").textContent = "Sound: " + (soundOn ? "on" : "off");
+  try { localStorage.setItem("sound", soundOn ? "on" : "off"); } catch (e) {}
+  if (soundOn) beep();
+};
+
+updateNotifBtn();
+refresh();
+setInterval(refresh, 4000);
+</script>
+</body>
+</html>

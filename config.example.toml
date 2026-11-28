@@ -1,0 +1,49 @@
+# Copy this file to config.toml and edit it.
+
+[settings]
+# How often to check each product, in seconds (minimum 60).
+check_interval_seconds = 120
+# Free key from https://developer.bestbuy.com (needed for retailer = "bestbuy")
+bestbuy_api_key = ""
+# 127.0.0.1 = only this computer can open the dashboard.
+# Use "0.0.0.0" to open it from your phone on the same Wi-Fi (http://<pc-ip>:5000).
+host = "127.0.0.1"
+port = 5000
+
+[notifications]
+# Phone push: install the free "ntfy" app, subscribe to a topic name that is
+# hard to guess (anyone who knows it can read your alerts), and put it here.
+ntfy_topic = ""
+# Discord: Server Settings > Integrations > Webhooks > New Webhook > Copy URL
+discord_webhook = ""
+# Also send a phone/Discord alert when you click "Added to cart"
+notify_on_cart = true
+
+# ---- Products -------------------------------------------------------------
+# retailer = "bestbuy" uses Best Buy's official API (most reliable).
+#   sku = the number in the Best Buy URL after "skuId=" or at the end of the page URL.
+# retailer = "page" downloads the page and looks for text. Works on simpler
+#   stores; big sites with bot protection may block it (you'll see an error).
+# retailer = "mock" is a fake item for testing alerts. Delete it when done.
+
+[[products]]
+id = "demo"
+name = "Demo item (fake stock, for testing)"
+retailer = "mock"
+url = "https://example.com"
+check_interval_seconds = 15
+
+[[products]]
+id = "ps5-bestbuy"
+name = "PlayStation 5 (Best Buy)"
+retailer = "bestbuy"
+sku = "REPLACE_WITH_SKU"
+url = "https://www.bestbuy.com/"
+
+# [[products]]
+# id = "switch-somestore"
+# name = "Nintendo Switch 2 (Some Store)"
+# retailer = "page"
+# url = "https://www.example-store.com/products/switch-2"
+# out_of_stock_text = ["sold out", "out of stock", "notify me"]
+# in_stock_text = ["add to cart"]

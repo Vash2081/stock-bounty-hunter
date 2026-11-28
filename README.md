@@ -1,0 +1,76 @@
+# Stock Watcher
+
+A small personal tool that watches products you want (consoles, GPUs, etc.),
+shows their status on a dashboard, and alerts you the moment one comes in stock.
+You (or an AI agent like Meta's Muse) then add it to your cart and check out.
+
+It does **not** check out automatically and does not try to get around CAPTCHAs,
+queues or bot protection. Checks are spaced at least 60 seconds apart.
+
+## What you get
+
+- **Dashboard** at http://localhost:5000: each product's status (out of stock,
+  in stock, in cart, purchased), price, and when it was last checked, plus an
+  activity log.
+- **Alerts** when something comes in stock: a pop-up, a sound and a flashing tab
+  title on the dashboard, plus optional phone push (ntfy) and Discord messages.
+- **"Added to cart" / "Purchased" buttons** so you can track what Muse or you
+  have already grabbed. Clicking "Added to cart" also sends a phone/Discord
+  reminder to finish checkout.
+
+## Setup
+
+Needs Python 3.11 or newer.
+
+```bash
+cd stock-watcher
+python -m venv venv
+```
+
+Activate it (macOS/Linux: `source venv/bin/activate`, Windows: `venv\Scripts\activate`), then:
+
+```bash
+pip install -r requirements.txt
+```
+
+```bash
+cp config.example.toml config.toml
+```
+
+Edit `config.toml` (see the comments in it), then start it:
+
+```bash
+python app.py
+```
+
+Open http://localhost:5000 and click **Enable alerts** once so the browser can
+show pop-ups and play sound.
+
+The config comes with a fake "Demo item" that flips in and out of stock every
+15 seconds so you can see alerts working. Delete it when you're done testing.
+
+## Retailer types
+
+| `retailer` | How it checks | Notes |
+|---|---|---|
+| `bestbuy` | Best Buy's official Products API | Most reliable. Free API key from developer.bestbuy.com. Needs the product `sku`. |
+| `page` | Downloads the product page and looks for text like "sold out" / "add to cart" | Works on simpler stores. Big retailers often block it or build the page with JavaScript; you'll see an error on the card if so. |
+| `mock` | Random fake stock | For testing only. |
+
+## Phone alerts
+
+- **ntfy (easiest):** install the ntfy app (iOS/Android), subscribe to a topic
+  name that's hard to guess, and put that name in `ntfy_topic`.
+- **Discord:** create a webhook in a server you own and paste its URL into
+  `discord_webhook`.
+
+To see the dashboard from your phone on the same Wi-Fi, set `host = "0.0.0.0"`
+and open `http://<your-computer's-IP>:5000`. Anyone on your network could then
+open it too, so only do this on a network you trust.
+
+## Using it with Muse
+
+When an alert arrives, tap the link and either check out yourself or send Muse
+the link ("buy this at <link>"). Once it's in your cart, click **Added to cart**
+on the dashboard; after checkout, click **Purchased**. The watcher stops
+changing that item's status until you click **Watch again**.
