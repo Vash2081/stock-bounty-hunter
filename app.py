@@ -25,6 +25,16 @@ MIN_INTERVAL_MOCK = 5
 STATUSES = {"unknown", "out_of_stock", "in_stock", "in_cart", "purchased", "error"}
 MANUAL_STATUSES = {"in_cart", "purchased"}   # set by you; checker won't overwrite
 
+# "Needs you" alerts: what the phone notification says for each kind of problem.
+ATTENTION = {
+    "queue":   ("Queue is open: act now", "urgent"),
+    "blocked": ("Needs you: store is blocking checks", "high"),
+    "setup":   ("Needs you: fix setup", "default"),
+    "error":   ("Needs you: check failing", "default"),
+    "network": ("Needs you: check keeps failing", "default"),
+}
+NETWORK_FAILS_BEFORE_ALERT = 5   # brief outages don't need you
+
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("watcher")
 
@@ -35,6 +45,8 @@ with open(CONFIG_PATH, "rb") as f:
 SETTINGS = CONFIG.get("settings", {})
 NOTIF = CONFIG.get("notifications", {})
 PRODUCTS = {p["id"]: p for p in CONFIG.get("products", [])}
+REMIND_HOURS = float(NOTIF.get("attention_reminder_hours", 6))
+CART_REMIND_MIN = float(NOTIF.get("cart_reminder_minutes", 15))
 
 lock = threading.Lock()
 conn = sqlite3.connect(DB_PATH, check_same_thread=False)
@@ -47,11 +59,18 @@ def init_db():
             CREATE TABLE IF NOT EXISTS products (
                 id TEXT PRIMARY KEY, name TEXT, retailer TEXT, url TEXT,
                 status TEXT DEFAULT 'unknown', price REAL, error TEXT,
-                last_checked REAL, last_change REAL);
+                last_checked REAL, last_change REAL, error_kind TEXT,
+                fail_count INTEGER DEFAULT 0, attention_at REAL, last_stock TEXT);
             CREATE TABLE IF NOT EXISTS events (
                 id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL,
                 product_id TEXT, kind TEXT, message TEXT);
         """)
+        # Upgrade databases created by older versions
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(products)")}
+        for col, typ in (("error_kind", "TEXT"), ("fail_count", "INTEGER DEFAULT 0"),
+                         ("attention_at", "REAL"), ("last_stock", "TEXT")):
+            if col not in cols:
+                conn.execute(f"ALTER TABLE products ADD COLUMN {col} {typ}")
         for pid, p in PRODUCTS.items():
             conn.execute(
                 """INSERT INTO products (id, name, retailer, url) VALUES (?, ?, ?, ?)
@@ -81,14 +100,15 @@ def interval_for(p: dict) -> int:
 
 def run_check(pid: str):
     p = PRODUCTS[pid]
+    kind = None
     try:
         result = checkers.check(p, SETTINGS)
         error = None
     except checkers.CheckError as e:
-        result, error = None, str(e)
+        result, error, kind = None, str(e), e.kind
     except Exception as e:  # never let one bad product kill the loop
         log.exception("Unexpected error checking %s", pid)
-        result, error = None, f"Unexpected error: {e}"
+        result, error, kind = None, f"Unexpected error: {e}", "error"
 
     now = time.time()
     alert = None
@@ -98,35 +118,90 @@ def run_check(pid: str):
         name = row["name"]
         if result is None:
             new = old if old in MANUAL_STATUSES else "error"
-            conn.execute("UPDATE products SET status=?, error=?, last_checked=? WHERE id=?",
-                         (new, error, now, pid))
-            if old != "error" and new == "error":
-                add_event(pid, "error", f"{name}: {error}")
+            fails = (row["fail_count"] or 0) + 1
+            conn.execute("""UPDATE products SET status=?, error=?, error_kind=?, fail_count=?,
+                            last_checked=? WHERE id=?""", (new, error, kind, fails, now, pid))
             log.warning("%s: %s", pid, error)
-            return
-
-        if result.name and not p.get("name"):
-            name = result.name
-        new = "in_stock" if result.in_stock else "out_of_stock"
-        if old in MANUAL_STATUSES:
-            new = old  # you said it's in your cart / bought; keep it
-        changed = new != old
-        conn.execute(
-            """UPDATE products SET status=?, price=COALESCE(?, price), error=NULL,
-               last_checked=?, name=?, last_change=CASE WHEN ? THEN ? ELSE last_change END
-               WHERE id=?""",
-            (new, result.price, now, name, changed, now, pid),
-        )
-        if changed and new == "in_stock":
-            price = f" at ${result.price:,.2f}" if result.price else ""
-            msg = f"{name} is IN STOCK{price}"
-            add_event(pid, "in_stock", msg)
-            alert = ("In stock!", msg, row["url"])
-        elif changed and new == "out_of_stock" and old == "in_stock":
-            add_event(pid, "out_of_stock", f"{name} sold out again")
-    log.info("%s: %s", pid, new)
+            if new != "error":
+                return  # it's in your cart / bought; don't bother you about checks
+            new_problem = old != "error" or row["error_kind"] != kind
+            reminder_due = now - (row["attention_at"] or 0) >= REMIND_HOURS * 3600
+            if kind == "network":
+                # Only bother you once a connection problem has lasted a while
+                needs_you = fails == NETWORK_FAILS_BEFORE_ALERT or (
+                    fails > NETWORK_FAILS_BEFORE_ALERT and reminder_due)
+            else:
+                needs_you = new_problem or reminder_due
+            if needs_you:
+                title, priority = ATTENTION.get(kind, ATTENTION["error"])
+                add_event(pid, "queue" if kind == "queue" else "attention", f"{name}: {error}")
+                conn.execute("UPDATE products SET attention_at=? WHERE id=?", (now, pid))
+                alert = (title, f"{name}: {error}", row["url"], priority)
+            elif new_problem:
+                add_event(pid, "error", f"{name}: {error}")
+        else:
+            alert = _apply_result(p, pid, row, result, now)
     if alert:
         notify.send(NOTIF, *alert)
+
+
+def _apply_result(p, pid, row, result, now):
+    """Record a successful check. Returns a notification tuple or None."""
+    old = row["status"]
+    name = row["name"]
+    alert = None
+    if old == "error":
+        add_event(pid, "recovered", f"{name}: checks are working again")
+
+    if result.name and not p.get("name"):
+        name = result.name
+    new = "in_stock" if result.in_stock else "out_of_stock"
+    if old in MANUAL_STATUSES:
+        new = old  # you said it's in your cart / bought; keep it
+    changed = new != old
+    conn.execute(
+        """UPDATE products SET status=?, price=COALESCE(?, price), error=NULL,
+           last_checked=?, name=?, last_change=CASE WHEN ? THEN ? ELSE last_change END
+           WHERE id=?""",
+        (new, result.price, now, name, changed, now, pid),
+    )
+    stock = "in_stock" if result.in_stock else "out_of_stock"
+    conn.execute("UPDATE products SET error_kind=NULL, fail_count=0, last_stock=? WHERE id=?",
+                 (stock, pid))
+    # Compare with the last real stock reading, so a blocked check in between
+    # doesn't trigger a second "in stock" alert for the same restock.
+    was_in_stock = old == "in_stock" or (old == "error" and row["last_stock"] == "in_stock")
+    if new == "in_stock" and not was_in_stock:
+        price = f" at ${result.price:,.2f}" if result.price else ""
+        msg = f"{name} is IN STOCK{price}"
+        add_event(pid, "in_stock", msg)
+        alert = ("In stock!", msg, row["url"], "urgent")
+    elif new == "out_of_stock" and was_in_stock:
+        add_event(pid, "out_of_stock", f"{name} sold out again")
+    log.info("%s: %s", pid, new)
+    return alert
+
+
+def cart_reminders():
+    """Remind you to finish checkout if something sits in the cart too long."""
+    if CART_REMIND_MIN <= 0:
+        return
+    now = time.time()
+    alerts = []
+    with lock, conn:
+        rows = conn.execute(
+            """SELECT * FROM products WHERE status='in_cart' AND last_change IS NOT NULL
+               AND last_change <= ? AND (attention_at IS NULL OR attention_at < last_change)""",
+            (now - CART_REMIND_MIN * 60,)).fetchall()
+        for row in rows:
+            mins = max(1, int((now - row["last_change"]) // 60))
+            msg = (f"{row['name']} has been in your cart for {mins} min. Carts can expire: "
+                   "finish checkout, then click Purchased.")
+            add_event(row["id"], "cart_reminder", msg)
+            conn.execute("UPDATE products SET attention_at=? WHERE id=?", (now, row["id"]))
+            alerts.append(("Finish checkout", msg, row["url"], "high"))
+    for a in alerts:
+        notify.send(NOTIF, *a)
 
 
 def watcher_loop():
@@ -144,6 +219,7 @@ def watcher_loop():
         for pid in forced:
             if pid in next_due and next_due[pid] > now + 2:
                 next_due[pid] = now
+        cart_reminders()
         time.sleep(1)
 
 
@@ -178,8 +254,9 @@ def set_status(pid):
         row = get_product(pid)
         name = row["name"]
         if status == "reset":
-            conn.execute("UPDATE products SET status='unknown', last_checked=NULL, "
-                         "last_change=? WHERE id=?", (time.time(), pid))
+            conn.execute("UPDATE products SET status='unknown', last_checked=NULL, error=NULL, last_stock=NULL, "
+                         "error_kind=NULL, fail_count=0, attention_at=NULL, last_change=? "
+                         "WHERE id=?", (time.time(), pid))
             add_event(pid, "reset", f"{name}: reset, watching again")
         else:
             conn.execute("UPDATE products SET status=?, last_change=? WHERE id=?",
@@ -187,7 +264,8 @@ def set_status(pid):
             label = "added to cart" if status == "in_cart" else "purchased"
             add_event(pid, status, f"{name} {label}")
             if status == "in_cart" and NOTIF.get("notify_on_cart", True):
-                alert = ("Added to cart", f"{name} is in your cart. Finish checkout!", row["url"])
+                alert = ("Added to cart", f"{name} is in your cart. Finish checkout!",
+                         row["url"], "high")
     if alert:
         notify.send(NOTIF, *alert)
     return jsonify(ok=True)

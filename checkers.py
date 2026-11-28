@@ -38,7 +38,18 @@ class Result:
 
 
 class CheckError(Exception):
-    pass
+    """A failed check. `kind` says what the owner needs to do about it:
+
+    queue    a waiting-room queue is up (usually means a drop is happening)
+    blocked  the store is refusing automated checks
+    setup    something in config.toml needs fixing
+    network  temporary connection problem; only worth an alert if it lasts
+    error    anything else
+    """
+
+    def __init__(self, message: str, kind: str = "error"):
+        super().__init__(message)
+        self.kind = kind
 
 
 # ---------------------------------------------------------------------------
@@ -69,6 +80,16 @@ STORES = {
     "nintendo.com": ("My Nintendo Store", ["out of stock", "sold out"], ["add to cart"]),
     "xbox.com": ("Xbox", ["out of stock", "sold out"], ["add to cart", "buy now"]),
 }
+
+# Text that means a waiting-room queue is up (often right as a drop starts).
+QUEUE_MARKERS = [
+    "queue-it",
+    "you are now in line",
+    "you're in line",
+    "you are in the queue",
+    "your estimated wait time",
+    "lots of people are trying to get in",
+]
 
 # Text that means "you got a bot-check page, not the product page".
 BLOCK_MARKERS = [
@@ -115,7 +136,7 @@ def check(product: dict, settings: dict) -> Result:
     retailer = product.get("retailer", "page")
     fn = CHECKERS.get(retailer)
     if fn is None:
-        raise CheckError(f"Unknown retailer type '{retailer}'")
+        raise CheckError(f"Unknown retailer type '{retailer}'", "setup")
     try:
         return fn(product, settings)
     except requests.HTTPError as e:
@@ -123,11 +144,14 @@ def check(product: dict, settings: dict) -> Result:
         if code in (403, 429, 503):
             raise CheckError(
                 f"Blocked (HTTP {code}): this store is refusing automated checks. "
-                "Try a longer interval, or use the store's own restock alerts."
+                "Try a longer interval, or use the store's own restock alerts.",
+                "blocked",
             ) from e
-        raise CheckError(f"HTTP {code} from {store_label(product)}") from e
+        if code == 404:
+            raise CheckError("Page not found (404). Check the product URL.", "setup") from e
+        raise CheckError(f"HTTP {code} from {store_label(product)}", "network") from e
     except requests.RequestException as e:
-        raise CheckError(f"Network error: {e.__class__.__name__}") from e
+        raise CheckError(f"Network error: {e.__class__.__name__}", "network") from e
 
 
 # ---------------------------------------------------------------------------
@@ -137,17 +161,17 @@ def check_bestbuy(product: dict, settings: dict) -> Result:
     """Best Buy's official Products API (free key: developer.bestbuy.com)."""
     key = settings.get("bestbuy_api_key") or os.environ.get("BESTBUY_API_KEY")
     if not key:
-        raise CheckError("Add your Best Buy API key to config.toml (bestbuy_api_key)")
+        raise CheckError("Add your Best Buy API key to config.toml (bestbuy_api_key)", "setup")
     sku = str(product.get("sku", "")).strip()
     if not sku.isdigit():
-        raise CheckError("Set a numeric Best Buy 'sku' for this product")
+        raise CheckError("Set a numeric Best Buy 'sku' for this product", "setup")
     r = requests.get(
         f"https://api.bestbuy.com/v1/products/{sku}.json",
         params={"apiKey": key, "show": "sku,name,salePrice,onlineAvailability,url"},
         timeout=15,
     )
     if r.status_code == 404:
-        raise CheckError(f"Best Buy has no product with SKU {sku}")
+        raise CheckError(f"Best Buy has no product with SKU {sku}", "setup")
     r.raise_for_status()
     data = r.json()
     return Result(
@@ -236,13 +260,20 @@ def check_page_html(product: dict, page_html: str) -> Result:
         if result is not None:
             return result
         if method == "data":
-            raise CheckError("This page has no product availability data; try method = \"text\"")
+            raise CheckError("This page has no product availability data; try method = \"text\"", "setup")
 
     text = page_html.lower()
+    if any(m in text for m in QUEUE_MARKERS):
+        raise CheckError(
+            "A waiting-room queue is up. That usually means a restock is happening: "
+            "open the link to get in line.",
+            "queue",
+        )
     if any(m in text for m in BLOCK_MARKERS):
         raise CheckError(
             "Blocked: the store showed a bot-check page instead of the product. "
-            "Try a longer interval, or use the store's own restock alerts."
+            "Try a longer interval, or use the store's own restock alerts.",
+            "blocked",
         )
     preset = _store_for(product.get("url", ""))
     out_phrases = product.get("out_of_stock_text") or (preset[1] if preset else DEFAULT_OUT)
@@ -253,13 +284,14 @@ def check_page_html(product: dict, page_html: str) -> Result:
         return Result(in_stock=True)
     raise CheckError(
         "Couldn't tell if it's in stock. The store may build the page with "
-        "JavaScript; try adjusting out_of_stock_text / in_stock_text."
+        "JavaScript; try adjusting out_of_stock_text / in_stock_text.",
+        "setup",
     )
 
 
 def check_page(product: dict, settings: dict) -> Result:
     if not product.get("url"):
-        raise CheckError("Set a 'url' for this product")
+        raise CheckError("Set a 'url' for this product", "setup")
     r = requests.get(
         product["url"],
         headers={
@@ -269,12 +301,28 @@ def check_page(product: dict, settings: dict) -> Result:
         },
         timeout=20,
     )
+    # Queue-it style waiting rooms redirect to a queue host
+    if "queue" in (urlparse(r.url).hostname or ""):
+        raise CheckError(
+            "A waiting-room queue is up. That usually means a restock is happening: "
+            "open the link to get in line.",
+            "queue",
+        )
     r.raise_for_status()
     return check_page_html(product, r.text)
 
 
 def check_mock(product: dict, settings: dict) -> Result:
-    """Fake product for testing the dashboard and notifications."""
+    """Fake product for testing the dashboard and notifications.
+
+    Set mock_result = "in_stock" / "out_of_stock" to fix the answer, or
+    "queue" / "blocked" / "setup" / "network" / "error" to simulate a problem.
+    """
+    forced = product.get("mock_result")
+    if forced in ("queue", "blocked", "setup", "network", "error"):
+        raise CheckError(f"Simulated '{forced}' problem (mock product)", forced)
+    if forced in ("in_stock", "out_of_stock"):
+        return Result(in_stock=forced == "in_stock", price=499.99)
     return Result(in_stock=random.random() < 0.35, price=499.99)
 
 

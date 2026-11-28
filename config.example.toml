@@ -18,6 +18,14 @@ ntfy_topic = ""
 discord_webhook = ""
 # Also send a phone/Discord alert when you click "Added to cart"
 notify_on_cart = true
+# "Needs you" alerts are sent when something requires you: a waiting-room queue
+# opens (urgent), a store blocks checks, setup needs fixing, or checks keep
+# failing. While the problem lasts, you're reminded every N hours.
+attention_reminder_hours = 6
+# Remind you to finish checkout if an item stays "In cart" this long (0 = off).
+cart_reminder_minutes = 15
+# Discord only: add @here to urgent alerts (in stock, queue open).
+discord_mention_here = false
 
 # ---- Products -------------------------------------------------------------
 # Each product needs a unique id, a name, a retailer type and a url.

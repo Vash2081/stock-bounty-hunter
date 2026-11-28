@@ -83,12 +83,36 @@ in_stock_text = ["add to cart"]
 python -m unittest discover tests
 ```
 
+## "Needs you" alerts
+
+Whenever something needs you to act, you get a phone/Discord notification and
+the dashboard card turns amber (green for a queue):
+
+| Situation | Alert | What to do |
+|---|---|---|
+| Item comes in stock | **Urgent** | Open the link and check out, or send it to Muse |
+| A waiting-room queue appears (common during drops) | **Urgent** | Open the link and get in line yourself |
+| Store is blocking the checks | High | Turn on the store's own restock alerts, or use a longer interval |
+| Setup problem (missing API key, bad SKU or URL, page not understood) | Normal | Fix `config.toml` and restart |
+| Checks keep failing (5 in a row) | Normal | Usually the store's site is down; check the link |
+| Item sits "In cart" for 15 minutes | High | Finish checkout, then click **Purchased** |
+
+Each problem alerts once, then reminds you every 6 hours while it lasts
+(`attention_reminder_hours`). Short connection blips don't alert at all.
+Purchase approvals Muse asks for come through Muse's own app or WhatsApp.
+
+To try the alerts, set `mock_result` on the demo item to `"queue"`, `"blocked"`,
+`"setup"` or `"network"`.
+
 ## Phone alerts
 
 - **ntfy (easiest):** install the ntfy app (iOS/Android), subscribe to a topic
   name that's hard to guess, and put that name in `ntfy_topic`.
 - **Discord:** create a webhook in a server you own and paste its URL into
-  `discord_webhook`.
+  `discord_webhook`. Set `discord_mention_here = true` to get `@here` on urgent alerts.
+
+On ntfy, urgent alerts use the highest priority, so they can sound even when
+the phone is on Do Not Disturb if you allow that in the ntfy app.
 
 To see the dashboard from your phone on the same Wi-Fi, set `host = "0.0.0.0"`
 and open `http://<your-computer's-IP>:5000`. Anyone on your network could then

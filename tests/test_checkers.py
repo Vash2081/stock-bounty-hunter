@@ -79,6 +79,24 @@ class TextFallbackTests(unittest.TestCase):
             check_page_html({"url": "https://x.com/p", "method": "data"}, page(body="Add to cart"))
 
 
+class NeedsYouTests(unittest.TestCase):
+    def kind_of(self, product, html):
+        with self.assertRaises(CheckError) as ctx:
+            check_page_html(product, html)
+        return ctx.exception.kind
+
+    def test_queue_page(self):
+        html = page(body="You are now in line. Your estimated wait time is 12 minutes")
+        self.assertEqual(self.kind_of({"url": "https://direct.playstation.com/x"}, html), "queue")
+
+    def test_blocked_kind(self):
+        self.assertEqual(self.kind_of({"url": "https://www.amazon.com/dp/X"},
+                                      page(body="Enter the characters you see below")), "blocked")
+
+    def test_unclear_page_is_setup(self):
+        self.assertEqual(self.kind_of({"url": "https://x.com/p"}, page(body="Welcome")), "setup")
+
+
 class StoreLabelTests(unittest.TestCase):
     def test_labels(self):
         self.assertEqual(store_label({"retailer": "page", "url": "https://direct.playstation.com/en-us/x"}),

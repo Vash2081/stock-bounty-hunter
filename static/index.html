@@ -9,14 +9,14 @@
     --bg: #f6f7f9; --card: #ffffff; --text: #1a1d23; --muted: #667085; --border: #e4e7ec;
     --green: #12805c; --green-bg: #e3f6ee; --blue: #2457c5; --blue-bg: #e6eefc;
     --purple: #6b3fc4; --purple-bg: #efe8fb; --red: #b42318; --red-bg: #fdeceb;
-    --gray-bg: #eef0f3; --accent: #2457c5;
+    --gray-bg: #eef0f3; --accent: #2457c5; --amber: #a15c07; --amber-bg: #fdf1dc;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --bg: #111318; --card: #1a1d24; --text: #e8eaef; --muted: #98a2b3; --border: #2b303a;
       --green: #4cc993; --green-bg: #14352a; --blue: #7aa5ff; --blue-bg: #1a2a4a;
       --purple: #b394f5; --purple-bg: #2c2245; --red: #f27b71; --red-bg: #3d1d1b;
-      --gray-bg: #262a33; --accent: #7aa5ff;
+      --gray-bg: #262a33; --accent: #7aa5ff; --amber: #f2b45a; --amber-bg: #3a2a12;
     }
   }
   * { box-sizing: border-box; }
@@ -34,6 +34,9 @@
   .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px; }
   .card.hot { border-color: var(--green); box-shadow: 0 0 0 3px var(--green-bg); }
   .card.cart { border-color: var(--blue); }
+  .card.needs { border-color: var(--amber); box-shadow: 0 0 0 3px var(--amber-bg); }
+  .s-needs { color: var(--amber); background: var(--amber-bg); }
+  .needs-txt { color: var(--amber); font-weight: 600; }
   .name { font-weight: 600; margin: 8px 0 2px; overflow-wrap: anywhere; }
   .meta { color: var(--muted); font-size: 13px; }
   .err { color: var(--red); font-size: 13px; margin-top: 6px; overflow-wrap: anywhere; }
@@ -57,10 +60,13 @@
   .ev time { display: block; color: var(--muted); font-size: 12px; }
   .ev.k-in_stock b { color: var(--green); } .ev.k-in_cart b { color: var(--blue); }
   .ev.k-error b { color: var(--red); } .ev.k-purchased b { color: var(--purple); }
+  .ev.k-attention b, .ev.k-queue b, .ev.k-cart_reminder b { color: var(--amber); }
   #toast { position: fixed; left: 50%; top: 16px; transform: translateX(-50%); z-index: 10;
            background: var(--green); color: #fff; padding: 12px 18px; border-radius: 10px; font-weight: 600;
            box-shadow: 0 6px 24px rgba(0,0,0,.25); display: none; max-width: calc(100% - 32px); }
   #toast.blue { background: var(--blue); }
+  #toast.amber { background: var(--amber); }
+  @media (prefers-color-scheme: dark) { #toast.amber { color: #1a1206; } }
   .empty { color: var(--muted); padding: 14px 0; }
   .offline { color: var(--red); }
 </style>
@@ -90,6 +96,21 @@
 <script>
 const LABELS = { unknown: "Checking…", out_of_stock: "Out of stock", in_stock: "In stock",
                  in_cart: "In cart", purchased: "Purchased", error: "Error" };
+const ERROR_LABELS = { queue: "Queue open!", blocked: "Blocked", setup: "Needs setup",
+                       network: "Connection problem", error: "Error" };
+// Events that should pop up / beep, and how they look
+const ALERT_EVENTS = {
+  in_stock:      { title: "In stock!",        style: "" },
+  queue:         { title: "Queue is open!",   style: "" },
+  in_cart:       { title: "Added to cart",    style: "blue" },
+  attention:     { title: "Needs you",        style: "amber" },
+  cart_reminder: { title: "Finish checkout",  style: "amber" },
+};
+const needsYou = (p) => p.status === "error" && p.error_kind !== "network";
+const badge = (p) => p.status === "error"
+  ? { cls: needsYou(p) ? (p.error_kind === "queue" ? "in_stock" : "needs") : "error",
+      text: ERROR_LABELS[p.error_kind] || "Error" }
+  : { cls: p.status, text: LABELS[p.status] || p.status };
 let lastEventId = null, soundOn = true, serverOffset = 0;
 try { soundOn = localStorage.getItem("sound") !== "off"; } catch (e) {}
 
@@ -120,19 +141,20 @@ function beep() {
 }
 
 function alertUser(ev, product) {
-  const blue = ev.kind === "in_cart";
+  const kind = ALERT_EVENTS[ev.kind];
   const t = $("toast");
-  t.textContent = ev.message; t.className = blue ? "blue" : ""; t.style.display = "block";
+  t.textContent = ev.message; t.className = kind.style; t.style.display = "block";
   clearTimeout(t._h); t._h = setTimeout(() => (t.style.display = "none"), 8000);
   beep();
   if ("Notification" in window && Notification.permission === "granted") {
-    const n = new Notification(blue ? "Added to cart" : "In stock!", { body: ev.message, tag: "sw-" + ev.id });
+    const n = new Notification(kind.title, { body: ev.message, tag: "sw-" + ev.id,
+                                             requireInteraction: kind.style !== "blue" });
     n.onclick = () => { window.focus(); if (product?.url) window.open(product.url, "_blank"); };
   }
   let flips = 0; const orig = "Stock Watcher";
   clearInterval(window._flash);
   window._flash = setInterval(() => {
-    document.title = flips++ % 2 ? orig : (blue ? "🛒 In cart!" : "🟢 IN STOCK!");
+    document.title = flips++ % 2 ? orig : kind.title;
     if (flips > 20) { clearInterval(window._flash); document.title = orig; }
   }, 700);
 }
@@ -146,17 +168,19 @@ function render(data) {
   const ps = data.products;
   const inStock = ps.filter(p => p.status === "in_stock").length;
   const inCart = ps.filter(p => p.status === "in_cart").length;
-  $("summary").textContent = `${ps.length} watched · ${inStock} in stock · ${inCart} in cart`;
+  const needs = ps.filter(needsYou).length;
+  $("summary").innerHTML = `${ps.length} watched · ${inStock} in stock · ${inCart} in cart` +
+    (needs ? ` · <span class="needs-txt">${needs} need${needs === 1 ? "s" : ""} you</span>` : "");
 
   $("products").innerHTML = ps.length ? ps.map(p => `
-    <div class="card ${p.status === "in_stock" ? "hot" : ""} ${p.status === "in_cart" ? "cart" : ""}">
-      <span class="badge s-${esc(p.status)}">${esc(LABELS[p.status] || p.status)}</span>
+    <div class="card ${p.status === "in_stock" || p.error_kind === "queue" ? "hot" : ""} ${p.status === "in_cart" ? "cart" : ""} ${needsYou(p) && p.error_kind !== "queue" ? "needs" : ""}">
+      <span class="badge s-${esc(badge(p).cls)}">${esc(badge(p).text)}</span>
       <div class="name">${esc(p.name)}</div>
       <div class="meta">${esc(p.retailer)} · checked ${ago(p.last_checked)} · every ${p.interval < 60 ? p.interval + "s" : Math.round(p.interval / 6) / 10 + "m"}</div>
       ${p.price ? `<div class="price">$${Number(p.price).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}</div>` : ""}
-      ${p.error ? `<div class="err">${esc(p.error)}</div>` : ""}
+      ${p.error && p.status === "error" ? `<div class="err">${esc(p.error)}</div>` : ""}
       <div class="actions">
-        <a class="btn ${p.status === "in_stock" ? "primary" : ""}" href="${esc(safeUrl(p.url))}" target="_blank" rel="noopener">Open store</a>
+        <a class="btn ${p.status === "in_stock" || p.error_kind === "queue" ? "primary" : ""}" href="${esc(safeUrl(p.url))}" target="_blank" rel="noopener">Open store</a>
         ${p.status === "in_stock" || p.status === "out_of_stock" || p.status === "unknown" || p.status === "error"
           ? `<button data-a="in_cart" data-id="${esc(p.id)}">Added to cart</button>` : ""}
         ${p.status === "in_cart" ? `<button class="primary" data-a="purchased" data-id="${esc(p.id)}">Purchased</button>` : ""}
@@ -173,7 +197,7 @@ function render(data) {
   // Alert on events that arrived since the last refresh
   const newest = data.events[0]?.id ?? 0;
   if (lastEventId !== null) {
-    data.events.filter(e => e.id > lastEventId && (e.kind === "in_stock" || e.kind === "in_cart"))
+    data.events.filter(e => e.id > lastEventId && ALERT_EVENTS[e.kind])
       .reverse().forEach(e => alertUser(e, ps.find(p => p.id === e.product_id)));
   }
   lastEventId = Math.max(lastEventId ?? 0, newest);

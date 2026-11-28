@@ -22,6 +22,7 @@ owner's computer or against a real retailer.
 | Generic page checker (product data + text) | ✅ 🧪 | 13 unit tests on sample pages; not yet tried on live stores |
 | Store presets (17 stores) | ✅ ⚠️ | Phrases are best guesses; need checking against real product pages |
 | Bot-check page detection | ✅ 🧪 | Reports "Blocked" instead of "out of stock" |
+| "Needs you" alerts (queue, blocked, setup, failing, cart reminder) | ✅ 🧪 | Tested end to end with simulated problems and a local stand-in for ntfy; each alert sent once, not repeated |
 | ntfy / Discord alerts | ✅ ⚠️ | Needs a topic or webhook |
 | Local install with a virtual environment | ⬜ | See Phase 2 |
 
@@ -77,6 +78,18 @@ owner's computer or against a real retailer.
 | PlayStation Direct | Page | ⬜ not tested (queue + bot protection expected) |
 | GameStop, B&H, Costco, Sam's Club, Micro Center, Dell, Antonline, Nintendo | Page | ⬜ not tested |
 
+### Phase 3b — "Needs you" alerts ✅
+- ✅ Every check failure has a kind: queue, blocked, setup, network, error
+- ✅ Waiting-room queue detection with an urgent alert
+- ✅ Alerts for blocked stores, setup problems and errors; connection problems
+  only after 5 failures in a row; reminders every 6 hours while unresolved
+- ✅ Cart reminder after 15 minutes "In cart"
+- ✅ Priorities: urgent (in stock, queue), high, default; Discord `@here` option
+- ✅ Dashboard: amber "Needs you" cards, "N need you" count, pop-ups that stay
+  until dismissed
+- ✅ No duplicate "in stock" alert after a blocked check in between
+- ⬜ Confirm on the owner's phone that urgent ntfy alerts break through
+
 ### Phase 4 — Nice to have ⬜
 - ⬜ Add and edit products from the dashboard instead of `config.toml`
 - ⬜ Price limit per product (alert only at or below a target price)
@@ -117,3 +130,6 @@ owner's computer or against a real retailer.
 - **2026-11-28** — Added the stores the owner picked plus other popular ones:
   product-data parsing, store presets, block-page detection, config examples
   and unit tests. Live store testing is still to do.
+- **2026-11-28** — Owner asked to be notified whenever something needs them.
+  Added "needs you" alerts (queue, blocked, setup, failing, cart reminder) with
+  priorities and reminders; 16 unit tests plus an end-to-end test of the alerts.

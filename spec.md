@@ -92,7 +92,7 @@ Rules:
 |---|---|---|---|
 | `bestbuy` | Best Buy Products API (`onlineAvailability`, `salePrice`, `name`) | `sku`, `bestbuy_api_key` | High: official API |
 | `page` | Download the product page, then decide (see below) | `url`; optional `method`, `out_of_stock_text`, `in_stock_text`, `store` | Medium to low: big retailers may block or render with JavaScript |
-| `mock` | Random (35% in stock) | — | Testing only |
+| `mock` | Random (35% in stock), or fixed via `mock_result` (`in_stock`, `out_of_stock`, `queue`, `blocked`, `setup`, `network`, `error`) | — | Testing only |
 
 ### 7.1 How `page` decides
 
@@ -130,8 +130,9 @@ trackers' APIs.
 
 ### 7.4 Errors
 
-Errors are turned into plain messages, e.g. HTTP 403/429/503 → "Blocked … this
-store is refusing automated checks".
+Every `CheckError` has a message and a `kind` used for alerts (section 11):
+`queue`, `blocked`, `setup`, `network`, `error`. For example HTTP 403/429/503 →
+`blocked`, "Blocked … this store is refusing automated checks".
 
 ## 8. Check timing
 
@@ -159,18 +160,42 @@ Unknown product → 404. Invalid status → 400.
 
 SQLite file `watcher.db` (git-ignored), created on start.
 
-- `products(id, name, retailer, url, status, price, error, last_checked, last_change)`
+- `products(id, name, retailer, url, status, price, error, last_checked, last_change,
+  error_kind, fail_count, attention_at, last_stock)` — `retailer` holds the store's
+  display name; older databases are upgraded with `ALTER TABLE` on start
   — synced from config on every start; products removed from config are deleted.
 - `events(id, ts, product_id, kind, message)` — kinds: `in_stock`,
-  `out_of_stock`, `in_cart`, `purchased`, `reset`, `error`.
+  `out_of_stock`, `in_cart`, `purchased`, `reset`, `error`, `attention`,
+  `queue`, `cart_reminder`, `recovered`.
 
 ## 11. Notifications
 
+Principle: **anything that needs the owner to act produces a notification.**
+
 | Channel | Config | Triggered by |
 |---|---|---|
-| Dashboard banner, sound, browser pop-up, tab flash | Owner clicks **Enable alerts** once | New `in_stock` or `in_cart` events |
-| ntfy push | `notifications.ntfy_topic` (and optional `ntfy_server`) | `in_stock`; `in_cart` if `notify_on_cart` |
-| Discord | `notifications.discord_webhook` | Same as ntfy |
+| Dashboard banner, sound, browser pop-up (stays until dismissed, except "Added to cart"), tab flash | Owner clicks **Enable alerts** once | New `in_stock`, `queue`, `in_cart`, `attention`, `cart_reminder` events |
+| ntfy push | `notifications.ntfy_topic` (and optional `ntfy_server`) | All alerts below |
+| Discord | `notifications.discord_webhook`; `discord_mention_here` adds `@here` to urgent ones | All alerts below |
+
+### 11.1 Alerts
+
+| Trigger | Event kind | Priority | Rule |
+|---|---|---|---|
+| Product goes in stock | `in_stock` | urgent | On transition only. A blocked or failed check in between doesn't count as a new restock (`last_stock` is remembered) |
+| Waiting-room queue detected | `queue` | urgent | Queue markers in the page, or a redirect to a host containing "queue" |
+| Store blocks checks | `attention` | high | HTTP 403/429/503, or bot-check page markers |
+| Setup problem | `attention` | default | Missing key/SKU/URL, 404, unknown retailer, page not understood |
+| Unexpected error | `attention` | default | Any other exception |
+| Connection problems | `attention` | default | Only after 5 failures in a row (`fail_count`) |
+| Owner clicks **Added to cart** | `in_cart` | high | If `notify_on_cart` |
+| Item "In cart" too long | `cart_reminder` | high | Once per cart, after `cart_reminder_minutes` (default 15; 0 = off) |
+
+Problem alerts (`queue`, `attention`) fire when a problem starts or changes
+type, then repeat every `attention_reminder_hours` (default 6) while it lasts.
+`attention_at` stores the last time. No problem alerts are sent for items marked
+`in_cart` or `purchased`. When checks start working again, a `recovered` event
+is logged without a notification.
 
 ## 12. Security and privacy
 
